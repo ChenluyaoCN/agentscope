@@ -166,3 +166,7 @@ yarn-error.log*
 lerna-debug.log*
 
 **/workspaces/
+# Local runtime data (WorkBuddy)
+.workbuddy/
+.venv/
+examples/agent_service/blobs/
