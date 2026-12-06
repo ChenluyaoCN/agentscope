@@ -17,7 +17,7 @@ REM ---- 2. Backend agent_service (port 8000) ----
 netstat -ano | %SystemRoot%\System32\find.exe ":8000" | %SystemRoot%\System32\find.exe "LISTENING" >nul
 if errorlevel 1 (
     echo [2/3] Starting agent service backend...
-    start "AgentScope-Backend" cmd /k "cd /d H:\githubrespositry\agentscope\examples\agent_service && set PIP_TARGET= && set PYTHONPATH= && H:\githubrespositry\agentscope\.venv\Scripts\python.exe main.py"
+    start "AgentScope-Backend" cmd /k "H:\githubrespositry\agentscope\scripts\run-backend.cmd"
 ) else (
     echo [2/3] Backend already running (port 8000)
 )
@@ -26,7 +26,7 @@ REM ---- 3. Web UI (frontend 5173 + BFF 3000) ----
 netstat -ano | %SystemRoot%\System32\find.exe ":5173" | %SystemRoot%\System32\find.exe "LISTENING" >nul
 if errorlevel 1 (
     echo [3/3] Starting Web UI...
-    start "AgentScope-WebUI" cmd /k "cd /d H:\githubrespositry\agentscope\examples\web_ui && pnpm dev"
+    start "AgentScope-WebUI" cmd /k "H:\githubrespositry\agentscope\scripts\run-webui.cmd"
 ) else (
     echo [3/3] Web UI already running (port 5173)
 )
