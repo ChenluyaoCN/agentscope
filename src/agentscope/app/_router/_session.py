@@ -1522,6 +1522,44 @@ async def stream_session_events(
             SSE stream of AgentEvent frames + periodic heartbeats.
             AgentEvent 帧 + 周期心跳组成的 SSE 流。
     """
+    # ----------------------------------------------------------------------
+    # 【Python 语法速查 · 给 Java 背景的读者】
+    # 本方法几乎集齐了 Python 异步编程的全部典型写法，先在这里集中解释，
+    # 下面具体行再逐一点一下。读懂这个块，整个方法就只剩业务顺序了。
+    #
+    # 1) `async def` 定义"协程"(coroutine)：调用它不会立刻跑完，遇到
+    #    `await` 就挂起、把执行权还给事件循环，等结果就绪再从挂起处继续。
+    #    ≈ Java 的 CompletableFuture / 虚拟线程，但 Python 必须显式写
+    #    `await` 才真正等待；漏写只会拿到一个"未来对象"，不会执行。
+    # 2) `yield` 让函数变成"生成器"：吐出一个值后暂停，调用方要下一个
+    #    值时从暂停处继续（惰性求值，不是先攒完 list 再返回）。
+    #    `async def` + `yield` = 异步生成器，每次吐值前还能 `await`。
+    #    ≈ Java 的 Iterator/Stream，但支持"边等边吐"。返回类型注解
+    #    `AsyncGenerator[str, None]` = 吐出 str、不接收外部 send 的值。
+    #    注意：生成器里的 `return` 只表示"结束迭代"，不返回任何值。
+    # 3) `async for x in y`：消费"异步迭代器"，每取一个元素都允许挂起
+    #    等待；普通 `for` 只能遍历已在内存里的东西。
+    # 4) `str | None`：联合类型注解 ≈ Java 的 Optional<String>（None ≈
+    #    null）。注解只是说明与静态检查用，运行时不强制。
+    # 5) `Query(...)` / `Depends(...)` 写在默认参数位置：FastAPI 的依赖
+    #    注入标记，HTTP 请求进来时由框架自动填实参（≈ Spring 的
+    #    @RequestParam / @Autowired 方法参数注入），并不是真的默认值。
+    # 6) 参数列表里单独一个 `*`：它后面的参数必须用"关键字"传参。
+    # 7) `:=` 海象运算符：在表达式里顺手赋值，如
+    #    `if (x := d.get("k")) is not None` = 先取出来判空、后面还能用 x。
+    # 8) `f"..."` f-string：字符串内 `{变量}` 直接插值 ≈ Java 的
+    #    String.formatted / 文本块插值。
+    # 9) 函数里再 `def` 函数 = 闭包，内层能捕获外层局部变量；只读不用
+    #    声明，要"改写"外层变量必须写 `nonlocal 变量名`，否则 Python 会
+    #    把它当成内层新建的局部变量。
+    # 10) 缩进即代码块（没有 {}）；`try/finally` 的 finally 在正常结束、
+    #     抛异常、甚至协程被取消时都必定执行——本方法靠它清理后台任务。
+    # 11) `except XxxError` 捕获指定异常类型 ≈ catch (XxxError e)；
+    #     `asyncio.CancelledError` 是协程被 cancel() 时抛出的特殊异常。
+    # ----------------------------------------------------------------------
+    # `await` = 挂起等待这个异步调用完成（≈ future.get()）。
+    # 先做归属校验：会话不存在直接抛 HTTPException（≈ 抛异常由框架
+    # 的 @ExceptionHandler 转成 404 响应），后面的代码一行都不会执行。
     existing = await storage.get_session(user_id, agent_id, session_id)
     if existing is None:
         raise HTTPException(
@@ -1529,17 +1567,34 @@ async def stream_session_events(
             detail=f"Session '{session_id}' not found.",
         )
 
+    # 定义一个"异步生成器"函数：注意这里只是 def（定义），还没执行。
+    # 它会在下面被 StreamingResponse 拿去迭代，每 yield 一个字符串，
+    # FastAPI 就把这一帧写给 HTTP 客户端——这就是 SSE 长连接的本体。
+    # Java 类比：把一个 Supplier<Iterator<String>> 交给响应体，框架
+    # 边迭代边往 ServletOutputStream 写，不缓冲、不一次性返回。
     async def _sse_generator() -> AsyncGenerator[str, None]:
         events_key = MessageBusKeys.session_events(session_id)
+        # asyncio.Event = 一次性门闩 ≈ CountDownLatch(1)：
+        # wait() 会一直挂起，直到某处调用 set() 把它打开。
+        # 这里用于"订阅已建立"的就绪信号（先订阅后回放的关键）。
         ready = asyncio.Event()
         legacy_barrier = _LegacySessionBarrier(message_bus, events_key)
+        # Callable[[], Awaitable[None]] 是"无参、返回可等待对象"的函数
+        # 类型注解 ≈ Java 的 Supplier<CompletableFuture<Void>>。
+        # 注意后面 register_barrier 会用 nonlocal 改写这个 flush。
         flush: Callable[[], Awaitable[None]] = legacy_barrier.flush
         # feeder 协程 → SSE 生成器的进程内队列（≈ BlockingQueue，
         # None 是"订阅结束"的毒丸哨兵）。
+        # asyncio.Queue[...] 的方括号是泛型注解 ≈ Queue<Optional<Dict>>；
+        # 无参构造 = 无界队列。put/get 是 await 版（会挂起等待），
+        # put_nowait/get_nowait 是不阻塞版（没有就抛异常）。
         queue: asyncio.Queue[dict | None] = asyncio.Queue()
 
         replay = _SessionEventReplay(message_bus, events_key, after)
 
+        # 又是一个内部定义的"异步生成器"（闭包：能直接用到外层的
+        # replay / queue / flush / feeder_task 等变量）。
+        # 参数里的 `*` 表示 notify 必须用关键字传：replay_snapshot(notify=True)。
         async def replay_snapshot(
             *,
             notify: bool = False,
@@ -1548,16 +1603,28 @@ async def stream_session_events(
 
             把一份固定的日志快照与积压的实时通知合并投递。
             """
+            # `reversed(...)` 拿反向迭代器，`next(迭代器, None)` 取第一个
+            # 且取不到时给默认值 None —— 合起来就是"取 pending 最后一个
+            # 元素，空集合则返回 None"。≈ Java 里 list.isEmpty() ? null :
+            # list.get(list.size()-1)。
             last_id = next(reversed(replay.pending), None)
             if last_id is None and not notify:
-                return
+                return  # 生成器里 return = 直接结束迭代（无返回值）
             # The subscription can still hold trimmed frames even when the
             # feeder queue is empty. Its ordered marker covers both buffers.
             # 即使 feeder 队列已空，订阅内部可能还压着被裁剪的帧；
             # 有序标记（屏障）能同时覆盖这两个缓冲区。
+            # `ensure_future(协程)` = 把协程包装成 Task 并交给事件循环
+            # 后台调度，立刻返回一个"句柄" ≈ executor.submit() 返回
+            # Future。下面才能同时等它和 feeder_task。
             flushing = asyncio.ensure_future(flush())
             try:
+                # Task.done() ≈ Future.isDone()，非阻塞地看一眼状态。
                 while not flushing.done():
+                    # asyncio.wait 等一组任务：返回 (已完成集合, 未完成集合)，
+                    # 这里用 `_` 接收不关心的第二个返回值（`_` 是哑变量约定）。
+                    # FIRST_COMPLETED ≈ CompletableFuture.anyOf()：
+                    # 任一完成或超时就返回；timeout 到点返回空集合。
                     done, _ = await asyncio.wait(
                         (flushing, feeder_task),
                         timeout=_HEARTBEAT_INTERVAL_SECS,
@@ -1566,34 +1633,52 @@ async def stream_session_events(
                     if feeder_task in done and not flushing.done():
                         return
                     if not done:
+                        # 三元表达式写在 yield 后面 = 按条件选一帧吐出。
+                        # `:\n\n` 是 SSE 注释帧（冒号开头），客户端会忽略，
+                        # 只用来给反代/浏览器"保活"。
                         yield ": replay-pending\n\n" if notify else ":\n\n"
                 try:
-                    await flushing
+                    await flushing  # 取任务结果；若它内部抛异常会在这里冒出来
                 except TimeoutError as exc:
+                    # `raise A from B` = 抛出 A 并保留 B 作为原因链
+                    # ≈ Java 的 new A(B)（异常 cause）。
                     raise _SessionBarrierTimeout from exc
             finally:
+                # 无论如何都要收尾：cancel() 请求取消任务（≈
+                # Future.cancel(true)，协程会在下一个 await 点抛
+                # CancelledError）；gather(..., return_exceptions=True)
+                # 等待它真正结束且把异常当结果吞掉，避免"任务未回收"警告。
                 flushing.cancel()
                 await asyncio.gather(flushing, return_exceptions=True)
             # 屏障确认后排空当前队列：期间到达的实时帧按序合并投递。
             # 遇到毒丸 None 要放回去，让主循环也能看到结束信号。
+            # qsize() 是进入循环时拍下的快照，排空固定次数，避免
+            # 边取边有新帧导致循环永不结束。`_` 同上：不用循环下标。
             for _ in range(queue.qsize()):
-                item = queue.get_nowait()
+                item = queue.get_nowait()  # 非阻塞取，前面已确认有货
                 if item is None:
-                    queue.put_nowait(None)
+                    queue.put_nowait(None)  # 放回去给别人看
                     break
+                # `async for` = 迭代一个异步生成器，每轮可挂起等待。
+                # replay.frames(item) 本身是异步生成器，吐出的是
+                # 已经格式化好的 SSE 字符串帧（`data: {...}\n\n`）。
                 async for frame in replay.frames(item):
-                    yield frame
+                    yield frame  # 把内层生成器的帧"透传"给外层调用方
             if last_id is not None and last_id in replay.pending:
                 async for frame in replay.frames({"_entry_id": last_id}):
                     yield frame
             if notify and not feeder_task.done():
                 yield ": replay-complete\n\n"
 
+        # 普通（非 async）内部函数，作为回调交给消息总线：它不接受
+        # await，所以里面只能用 ready.set() 这种同步操作。
         def register_barrier(callback: Callable[[], Awaitable[None]]) -> None:
             # 后端支持内置屏障时，用后端的冲刷回调替换 legacy 版。
+            # nonlocal：声明 flush 来自外层函数作用域，这里要"改写"它；
+            # 少了这行 Python 会当成内层新建局部变量，外层 flush 不变。
             nonlocal flush
             flush = callback
-            ready.set()
+            ready.set()  # 打开门闩，唤醒下面 await ready.wait() 的地方
 
         async def _feeder() -> None:
             """Read from the bus subscription and forward to the queue.
@@ -1605,7 +1690,11 @@ async def stream_session_events(
             哨兵（实际上只有总线关闭才会发生）。生产者-消费者模式：
             feeder 是唯一生产者，SSE 主循环是唯一消费者。
             """
+            # 注意传参 `ready.set` / `register_barrier`：函数名后面没括号，
+            # 表示传的是"函数对象本身"（≈ Java 的方法引用 Class::method），
+            # 不是调用结果。由订阅端在合适时机回调它们。
             try:
+                # 异步迭代订阅流：没事件时挂起等待，来一个事件跑一轮循环体。
                 async for evt in _subscribe_session_events(
                     message_bus,
                     events_key,
@@ -1613,15 +1702,27 @@ async def stream_session_events(
                     register_barrier,
                 ):
                     if legacy_barrier.consume(evt):
-                        continue
+                        continue  # 屏障自发的标记帧，自己吃掉不往下游传
+                    # `:=` 海象运算符：从字典取 _entry_id 并赋给 entry_id，
+                    # 紧接着判非空。≈ Java 里先取变量再 if (x != null)。
                     if (entry_id := evt.get("_entry_id")) is not None:
-                        replay.queued.add(entry_id)
+                        replay.queued.add(entry_id)  # 登记"已见"，用于去重
+                    # await 版 put：队列无界所以基本不阻塞，但保持
+                    # "生产者可通过挂起让出执行权"的语义。
                     await queue.put(evt)
             except asyncio.CancelledError:
+                # 被下面 finally 里的 feeder_task.cancel() 取消时走这里；
+                # `pass` = 什么都不做（Python 没有空 catch 块，必须写语句）。
                 pass
             finally:
+                # 毒丸哨兵：无论正常结束还是被取消，都往队列压一个 None，
+                # 让主循环能明确知道"订阅结束了"，而不是永远干等。
                 await queue.put(None)
 
+        # create_task 把协程提交到事件循环"后台并发跑"，立即返回 Task
+        # 句柄 ≈ executor.submit(callable) 得到 Future。此时 _feeder 已经
+        # 开始运行，下面主流程与它并行推进（这就是"先订阅"的实现）。
+        # name= 只是给任务起个调试名（f-string 插值 session_id）。
         feeder_task = asyncio.create_task(
             _feeder(),
             name=f"sse-feeder:{session_id}",
@@ -1633,17 +1734,23 @@ async def stream_session_events(
             # 先订阅、后回放（顺序不能反！）。恰好落在两条路径接缝上的
             # 事件会两边都出现，靠 entry id 去重。若先回放后订阅，接缝
             # 期间的事件就两边都没有——会丢事件。
+            # wait_for = 给一次 await 加超时（≈ future.get(5, SECONDS)，
+            # 超时抛 asyncio.TimeoutError）。ready.wait() 会挂起，直到
+            # 订阅端回调 ready.set() 或 register_barrier() 打开门闩。
             await asyncio.wait_for(
                 ready.wait(),
                 timeout=_SUBSCRIBE_TIMEOUT_SECS,
             )
-            await replay.read_initial()
+            await replay.read_initial()  # 读一次固定的日志快照（录像带）
             if validate_history:
                 history = await replay.history_status(session_id)
+                # f-string 插值，吐一帧 SSE 注释告知客户端历史校验结果。
                 yield f": history-{history}\n\n"
                 if history != "current":
-                    return
+                    return  # 历史不对就结束迭代（连接关闭），让客户端重连
                 replay.validated_session = session_id
+            # 消费另一个异步生成器，把它吐出的帧原样转发给调用方。
+            # notify=... 正是上面 `*` 强制的关键字参数。
             async for frame in replay_snapshot(notify=replay_notice):
                 yield frame
 
@@ -1679,17 +1786,23 @@ async def stream_session_events(
                     name=SubagentHitlProjector.EVT_REQUIRE,
                     value=payload,
                 )
+                # model_dump(mode="json") 把 Pydantic 对象转成可序列化 dict
+                # （≈ Jackson 把 POJO 转 Map）；json.dumps 再转成字符串，
+                # ensure_ascii=False 让中文不变成 \uXXXX 转义。
                 data = json.dumps(
                     custom.model_dump(mode="json"),
                     ensure_ascii=False,
                 )
+                # SSE 数据帧格式：data: <json> 后跟两个换行表示一帧结束。
                 yield f"data: {data}\n\n"
 
             # 稳态主循环：有帧就发帧；没帧就限时等待；等到心跳时刻
             # 就补读一次录像带（兜底捡漏掉的广播）并发心跳注释帧。
+            # get_running_loop() 取当前事件循环；loop.time() 是单调时钟
+            # （≈ System.nanoTime()，不受系统时间调整影响，只算间隔）。
             loop = asyncio.get_running_loop()
             next_check = loop.time() + _HEARTBEAT_INTERVAL_SECS
-            while True:
+            while True:  # 服务端不主动断，靠客户端断开来终止
                 remaining = next_check - loop.time()
                 if not queue.empty():
                     # Already queued frames may have been trimmed from the log.
@@ -1697,10 +1810,14 @@ async def stream_session_events(
                     item = queue.get_nowait()
                 elif remaining > 0:
                     try:
+                        # 队列空且还没到心跳时刻：限时挂起等待新帧，
+                        # 超时时间是"距下次心跳还剩多久"，一举两得。
                         item = await asyncio.wait_for(queue.get(), remaining)
                     except asyncio.TimeoutError:
-                        continue
+                        continue  # 超时就回到循环顶部重算 remaining
                 else:
+                    # 到点了：补读录像带兜底（防止 Pub/Sub 广播漏帧），
+                    # 发一帧心跳注释，然后重置计时器继续循环。
                     await replay.read()
                     async for frame in replay_snapshot():
                         yield frame
@@ -1710,8 +1827,12 @@ async def stream_session_events(
                 if item is None:
                     # 毒丸哨兵：订阅结束（总线关闭），收尾退出。
                     break
+                # replay.frames 负责去重/验前驱/补洞，并格式化成 SSE 帧；
+                # 这里只是把内部生成器吐出的帧逐个透传出去。
                 async for frame in replay.frames(item):
                     yield frame
+        # 两个自定义异常类（≈ Java 里 extends Exception 的业务异常），
+        # 由 replay.frames / replay_snapshot 在"宁断不丢"时抛出。
         except _SessionHistoryGap:
             # 历史出现不可弥合的缺口：告知客户端历史状态后关闭，
             # 客户端应重拉 /messages 拿新游标再重连。
@@ -1719,21 +1840,29 @@ async def stream_session_events(
                 MessageBusKeys.session_event_checkpoint(session_id),
                 MessageBusKeys.SESSION_EVENT_CURSOR_FIELD,
             )
+            # 条件表达式（三元）：条件成立取 "changed"，否则取 "pending"。
             history = "changed" if checkpoint != after else "pending"
             yield f": history-{history}\n\n"
-            return
+            return  # 生成器 return = 结束迭代，SSE 连接随之关闭
         except _SessionBarrierTimeout:
             # Close without advancing past unconfirmed live events.
             # 直接关闭，绝不越过未确认的实时事件推进游标（宁断不丢）。
             return
         finally:
-            # 无论正常结束还是客户端断开，都取消 feeder 协程防泄漏。
+            # 无论正常结束、抛异常、还是客户端断开导致生成器被关闭，
+            # 都必定执行：取消后台 feeder 协程，防止任务泄漏。
+            # 客户端断开时框架会 aclose() 这个异步生成器，触发
+            # GeneratorExit，finally 依然生效——这是长连接不漏资源的关键。
             feeder_task.cancel()
             try:
-                await feeder_task
+                await feeder_task  # 等它真正停下（会抛 CancelledError）
             except asyncio.CancelledError:
-                pass
+                pass  # 取消是预期行为，吞掉不算错误
 
+    # 注意传的是 `_sse_generator()`（调用异步生成器函数，得到生成器
+    # 对象），不是 `await` 它的结果：框架会自己迭代它、边吐边写。
+    # media_type 决定响应头 Content-Type: text/event-stream，浏览器
+    # DevTools 正是据此把请求归类成 eventsource 并显示 EventStream 标签。
     return StreamingResponse(
         _sse_generator(),
         media_type="text/event-stream",
