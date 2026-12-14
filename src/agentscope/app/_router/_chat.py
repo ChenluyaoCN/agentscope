@@ -1,16 +1,28 @@
 # -*- coding: utf-8 -*-
 """Chat router — fire-and-forget trigger for chat runs.
 
+聊天路由 —— 聊天运行的"即发即弃"触发器。
+
 The endpoint no longer returns an SSE stream. Instead, it kicks off a
 chat run as a background task and returns immediately. Events produced
 by the run are published to the message bus and delivered to the
 frontend via the long-lived ``GET /sessions/{sid}/stream`` SSE
 connection provided by the session router.
 
+本端点不再返回 SSE 流，而是把聊天运行作为后台任务启动后立即返回。
+运行产生的事件发布到消息总线，再由会话路由提供的长连接
+``GET /sessions/{sid}/stream`` SSE 通道送达前端。
+
 Three trigger paths, deliberately asymmetric:
+
+三条触发路径，刻意设计成不对称的：
 
 - **New user message(s)** are appended to a per-session FIFO and drained
   by :class:`WakeupDispatcher`, one complete reply at a time.
+
+  **新用户消息**追加进按会话划分的 FIFO 队列，由
+  :class:`WakeupDispatcher` 逐条排空，一次只跑一个完整回复。
+
 - **HITL results** (``UserConfirmResultEvent`` /
   ``ExternalExecutionResultEvent``) are *enqueued* onto the shared
   run-trigger queue and drained by the single
@@ -18,6 +30,12 @@ Three trigger paths, deliberately asymmetric:
   the dispatcher the sole spawn site, so a resume can never collide with
   the worker's still-finishing parked run (the old 409 race) — the
   dispatcher serialises them.
+
+  **人工介入（HITL）结果**（``UserConfirmResultEvent`` /
+  ``ExternalExecutionResultEvent``）被*入队*到共享的运行触发队列，
+  由唯一的 :class:`WakeupDispatcher` 排空。让恢复也走队列，使调度器
+  成为唯一的运行启动点——恢复永远不会与 worker 尚在收尾的挂起运行
+  相撞（旧版 409 竞态），调度器会把它们串行化。
 """
 from typing import Annotated
 from uuid import UUID
@@ -80,19 +98,26 @@ async def _ensure_session(
 ) -> SessionRecord:
     """Ensure the caller owns the target session before queue access.
 
+    访问队列前，先确认调用者拥有目标会话。
+
     Args:
         storage (`StorageBase`):
             Persistent session storage.
+            持久化会话存储。
         user_id (`str`):
             Authenticated user that must own the session.
+            必须拥有该会话的已认证用户。
         agent_id (`str`):
             Agent that must own the session.
+            必须拥有该会话的 agent。
         session_id (`str`):
             Session to validate.
+            待校验的会话。
 
     Raises:
         `HTTPException`:
             HTTP 404 when the session does not exist for this owner.
+            该归属下会话不存在时返回 HTTP 404。
     """
     session = await storage.get_session(user_id, agent_id, session_id)
     if session is None:
@@ -111,7 +136,10 @@ async def create_submission(
     storage: StorageBase = Depends(get_storage),
     message_bus: MessageBus = Depends(get_message_bus),
 ) -> dict:
-    """Reserve an expiring identity before sending a voice input."""
+    """Reserve an expiring identity before sending a voice input.
+
+    发送语音输入前，先预留一个会过期的提交身份（submission）。
+    """
     await _ensure_session(storage, user_id, agent_id, session_id)
     try:
         return await create_chat_submission(
@@ -138,9 +166,14 @@ async def cancel_submission(
 ) -> dict:
     """Fence an unstarted submission or identify work still to interrupt.
 
+    拦截尚未开始的提交，或找出仍需中断的运行。
+
     A started response can include the recovered reply_id for a targeted
     interrupt. An unknown response means the parked reply has no durable
     submission binding and its cancellation could not be confirmed.
+
+    返回 started 时可附带找回的 reply_id，供定向中断使用；返回
+    unknown 表示挂起的回复没有持久化的提交绑定，无法确认其已取消。
     """
     session = await storage.get_session(user_id, agent_id, session_id)
     if session is None:
@@ -163,6 +196,8 @@ async def cancel_submission(
             return result
         # A process-local receipt may have disappeared while the tool call
         # remains parked. Check storage after releasing the queue lock.
+        # 进程本地的回执可能已消失，而工具调用仍处于挂起状态。
+        # 释放队列锁后再去存储里查一次。
         saved = await chat_service.input_result(
             user_id,
             session_id,
@@ -205,25 +240,34 @@ async def get_chat_queue(
 ) -> ChatQueueResponse:
     """Return ordinary user turns that have not begun execution.
 
+    返回尚未开始执行的普通用户轮次（排队列表）。
+
     Args:
         agent_id (`str`):
             Agent that owns the target session.
+            拥有目标会话的 agent。
         session_id (`str`):
             Session whose editable pending FIFO should be returned.
+            要返回其可编辑待处理 FIFO 的会话。
         user_id (`str`):
             Injected authenticated user id.
+            注入的已认证用户 id。
         storage (`StorageBase`):
             Injected persistent session storage.
+            注入的持久化会话存储。
         message_bus (`MessageBus`):
             Injected message bus containing the pending FIFO.
+            注入的消息总线（待处理 FIFO 存于其中）。
 
     Returns:
         `ChatQueueResponse`:
             Complete editable pending queue in FIFO order.
+            按 FIFO 顺序返回完整的可编辑待处理队列。
 
     Raises:
         `HTTPException`:
             HTTP 404 if the session is not owned by the caller.
+            会话不属于调用者时返回 HTTP 404。
     """
     await _ensure_session(storage, user_id, agent_id, session_id)
     items = await list_chat_inputs(message_bus, session_id)
@@ -243,25 +287,34 @@ async def reorder_chat_queue(
 ) -> ChatQueueResponse:
     """Apply an exact FIFO permutation, rejecting stale snapshots.
 
+    应用一个精确的 FIFO 重排序，拒绝过期的快照。
+
     Args:
         request (`ReorderChatQueueRequest`):
             Target session and exact desired pending-item permutation.
+            目标会话及期望的待处理条目精确排列。
         user_id (`str`):
             Injected authenticated user id.
+            注入的已认证用户 id。
         storage (`StorageBase`):
             Injected persistent session storage.
+            注入的持久化会话存储。
         message_bus (`MessageBus`):
             Injected message bus containing the pending FIFO.
+            注入的消息总线（待处理 FIFO 存于其中）。
 
     Returns:
         `ChatQueueResponse`:
             Complete editable queue after reordering.
+            重排序后的完整可编辑队列。
 
     Raises:
         `HTTPException`:
             HTTP 404 if the session is not owned by the caller, HTTP 409
             for a stale or invalid permutation, or HTTP 503 when the queue
             mutation lock cannot be acquired promptly.
+            会话不属于调用者返回 404；排列过期或非法返回 409；
+            队列变更锁无法及时获取返回 503。
     """
     await _ensure_session(
         storage,
@@ -307,26 +360,36 @@ async def steer_chat_queue_item(
 ) -> ChatQueueResponse:
     """Reserve a pending item for non-interrupting reply steering.
 
+    预留一个待处理条目，用于"不打断当前回复"的转向注入（steer）。
+
     Args:
         item_id (`str`):
             Stable id of the pending item to inject.
+            要注入的待处理条目的稳定 id。
         request (`SteerChatQueueItemRequest`):
             Target session, agent, and active reply id.
+            目标会话、agent 及当前活跃回复 id。
         user_id (`str`):
             Injected authenticated user id.
+            注入的已认证用户 id。
         storage (`StorageBase`):
             Injected persistent session storage.
+            注入的持久化会话存储。
         message_bus (`MessageBus`):
             Injected message bus containing queue and active-reply state.
+            注入的消息总线（存有队列与活跃回复状态）。
 
     Returns:
         `ChatQueueResponse`:
             Complete queue snapshot with the selected item steering.
+            完整队列快照，所选条目已标记为转向中。
 
     Raises:
         `HTTPException`:
             HTTP 404 for a missing session, HTTP 409 for a stale reply or
             started item, or HTTP 503 when the queue is busy.
+            会话不存在返回 404；回复已过期或条目已开始执行返回 409；
+            队列忙碌返回 503。
     """
     await _ensure_session(
         storage,
@@ -373,27 +436,37 @@ async def update_chat_queue_item(
 ) -> ChatQueueResponse:
     """Replace a pending item; started items produce HTTP 409.
 
+    替换一个待处理条目；已开始执行的条目返回 HTTP 409。
+
     Args:
         item_id (`str`):
             Stable id of the pending item to update.
+            要更新的待处理条目的稳定 id。
         request (`UpdateChatQueueItemRequest`):
             Target session and replacement message payload.
+            目标会话及替换用的消息载荷。
         user_id (`str`):
             Injected authenticated user id.
+            注入的已认证用户 id。
         storage (`StorageBase`):
             Injected persistent session storage.
+            注入的持久化会话存储。
         message_bus (`MessageBus`):
             Injected message bus containing the pending FIFO.
+            注入的消息总线（待处理 FIFO 存于其中）。
 
     Returns:
         `ChatQueueResponse`:
             Complete editable queue after the update.
+            更新后的完整可编辑队列。
 
     Raises:
         `HTTPException`:
             HTTP 404 if the session is not owned by the caller, HTTP 409
             if the item is no longer pending, or HTTP 503 if the queue is
             busy.
+            会话不属于调用者返回 404；条目已不在待处理状态返回 409；
+            队列忙碌返回 503。
     """
     await _ensure_session(
         storage,
@@ -447,29 +520,40 @@ async def delete_chat_queue_item(
 ) -> ChatQueueResponse:
     """Cancel pending input idempotently; claimed items produce HTTP 409.
 
+    幂等地取消待处理输入；已被认领的条目返回 HTTP 409。
+
     Args:
         item_id (`str`):
             Stable id of the pending item to delete.
+            要删除的待处理条目的稳定 id。
         agent_id (`str`):
             Agent that owns the target session.
+            拥有目标会话的 agent。
         session_id (`str`):
             Session whose pending item should be deleted.
+            要删除其待处理条目的会话。
         user_id (`str`):
             Injected authenticated user id.
+            注入的已认证用户 id。
         storage (`StorageBase`):
             Injected persistent session storage.
+            注入的持久化会话存储。
         message_bus (`MessageBus`):
             Injected message bus containing the pending FIFO.
+            注入的消息总线（待处理 FIFO 存于其中）。
 
     Returns:
         `ChatQueueResponse`:
             Complete editable queue after deletion.
+            删除后的完整可编辑队列。
 
     Raises:
         `HTTPException`:
             HTTP 404 if the session is not owned by the caller, HTTP 409
             if the item is no longer pending, or HTTP 503 if the queue is
             busy.
+            会话不属于调用者返回 404；条目已不在待处理状态返回 409；
+            队列忙碌返回 503。
     """
     await _ensure_session(storage, user_id, agent_id, session_id)
     try:
@@ -508,38 +592,64 @@ async def chat(
 ) -> ChatTriggerResponse:
     """Trigger a chat run for the specified session.
 
+    为指定会话触发一次聊天运行。
+
     Events produced during the run are published to the message bus and
     delivered to any active ``GET /sessions/{session_id}/stream`` SSE
     subscriber. The caller does **not** receive events from this
     endpoint's response body.
 
+    运行期间产生的事件发布到消息总线，送达任何活跃的
+    ``GET /sessions/{session_id}/stream`` SSE 订阅者。调用方**不会**
+    从本端点的响应体里收到事件。
+
     Accepts the same ``input`` payloads as before:
 
+    接受的 ``input`` 载荷与之前相同：
+
     - ``Msg`` / ``list[Msg]``: new user message(s) — queued FIFO.
+
+      ``Msg`` / ``list[Msg]``：新用户消息 —— 进 FIFO 排队。
+
     - ``UserConfirmResultEvent`` / ``ExternalExecutionResultEvent``:
       resume a paused tool call (human-in-the-loop) — routed to the
       owning session and enqueued for the dispatcher.
+
+      ``UserConfirmResultEvent`` / ``ExternalExecutionResultEvent``：
+      恢复暂停的工具调用（人工介入）—— 路由到归属会话并入队交给调度器。
+
     - ``None``: continue from current state — spawned directly.
+
+      ``None``：从当前状态继续 —— 直接启动运行。
 
     Args:
         request (`ChatRequest`):
             JSON body with ``agent_id``, ``session_id``, and ``input``.
+            含 ``agent_id``、``session_id``、``input`` 的 JSON 请求体。
         user_id (`str`):
             Injected user id.
+            注入的用户 id。
         storage (`StorageBase`):
             Injected persistent storage used to verify session ownership.
+            注入的持久化存储，用于校验会话归属。
         chat_service (`ChatService`):
             Injected application-wide chat service.
+            注入的应用级聊天服务。
         chat_run_registry (`ChatRunRegistry`):
             Injected per-process chat-run registry.
+            注入的进程级聊天运行注册表。
         message_bus (`MessageBus`):
             Injected message bus, used to resolve subagent-confirm
             routing and to enqueue ordinary or resume triggers.
+            注入的消息总线，用于解析子 agent 确认的路由，
+            以及入队普通触发或恢复触发。
 
     Returns:
         `ChatTriggerResponse`:
             Reports ``queued`` for an accepted ordinary turn and
             ``started`` for continuation or control triggers.
+            普通轮次被接受时返回 ``queued``；继续/控制类触发返回
+            ``started``。
 
     Raises:
         `HTTPException`:
@@ -547,9 +657,14 @@ async def chat(
             caller; HTTP 409 for a conflicting direct ``None`` continuation;
             HTTP 429 when a queue quota is full; or HTTP 503 when queue
             mutation is temporarily busy.
+            普通消息的会话不属于调用者返回 404；直接 ``None`` 继续
+            发生冲突返回 409；队列配额已满返回 429；队列变更暂时
+            忙碌返回 503。
     """
     # ------------------------------------------------------------------
     # HITL resume — route to the owning session, then enqueue.
+    #
+    # HITL 恢复 —— 先路由到归属会话，再入队。
     #
     # A confirmation / external-result POSTed to a *leader* session may
     # actually belong to a team *member*: the leader is the single front
@@ -559,6 +674,13 @@ async def chat(
     # behind any still-finishing parked run, so there is no registry
     # collision (no 409) and the leader's run slot is never occupied by
     # the worker's resume.
+    #
+    # POST 到 *leader* 会话的确认/外部执行结果，可能实际属于团队
+    # *成员*：leader 是客户端对话的唯一前门。在这里解析出归属的
+    # worker，再为该会话入队一个 ``resume`` 触发器。唯一的
+    # WakeupDispatcher 负责排空——以 *worker* 会话 id 启动运行，
+    # 串行排在任何尚在收尾的挂起运行之后，因此不会发生注册表冲突
+    # （无 409），leader 的运行槽也绝不会被 worker 的恢复占用。
     # ------------------------------------------------------------------
     if isinstance(
         request.input,
@@ -590,6 +712,8 @@ async def chat(
     # Ordinary user turns always enter the per-session FIFO. Using one
     # path for both idle and busy sessions removes the check-then-spawn
     # race and gives rapid submissions a stable order.
+    # 普通用户轮次一律进入按会话划分的 FIFO。空闲与忙碌会话走同一
+    # 条路径，消除"先检查再启动"的竞态，并让快速连发保持稳定顺序。
     if isinstance(request.input, (Msg, list)):
         session = await _ensure_session(
             storage,
@@ -645,6 +769,7 @@ async def chat(
 
     # ------------------------------------------------------------------
     # ``None`` continuation — retain the direct legacy path.
+    # ``None`` 继续 —— 保留直接启动的旧路径（不走队列）。
     # ------------------------------------------------------------------
     try:
         task = chat_run_registry.spawn(
