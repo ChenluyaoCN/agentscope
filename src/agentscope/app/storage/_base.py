@@ -983,6 +983,7 @@ class StorageBase(ABC):
 
     # ------------------------------------------------------------------
     # Message persistence
+    # 消息持久化
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -994,13 +995,18 @@ class StorageBase(ABC):
     ) -> None:
         """Persist a message to the session's message list.
 
+        将一条消息持久化到会话的消息列表中。
+
         If a message in the list has the same ``id`` as *msg*, it is replaced
         in place. Otherwise, *msg* is appended as a new entry.
 
+        若列表中已有与 *msg* 相同 ``id`` 的消息，则原地替换；
+        否则将 *msg* 作为新条目追加到末尾。
+
         Args:
-            user_id (`str`): The owner user id.
-            session_id (`str`): The session id.
-            msg (`Msg`): The message to persist.
+            user_id (`str`): The owner user id. 归属用户 id。
+            session_id (`str`): The session id. 会话 id。
+            msg (`Msg`): The message to persist. 要持久化的消息。
         """
 
     @abstractmethod
@@ -1012,13 +1018,16 @@ class StorageBase(ABC):
     ) -> bool:
         """Delete one message from a session.
 
+        从会话中删除一条消息。
+
         Args:
-            user_id (`str`): The owner user id.
-            session_id (`str`): The session id.
-            message_id (`str`): The message id to delete.
+            user_id (`str`): The owner user id. 归属用户 id。
+            session_id (`str`): The session id. 会话 id。
+            message_id (`str`): The message id to delete. 要删除的消息 id。
 
         Returns:
             `bool`: Whether a matching message was deleted.
+                是否删除了匹配的消息。
         """
 
     @abstractmethod
@@ -1030,13 +1039,16 @@ class StorageBase(ABC):
     ) -> Msg | None:
         """Fetch a single message by id from the session's message list.
 
+        从会话的消息列表中按 id 获取单条消息。
+
         Args:
-            user_id (`str`): The owner user id.
-            session_id (`str`): The session id.
-            message_id (`str`): The message id to look up.
+            user_id (`str`): The owner user id. 归属用户 id。
+            session_id (`str`): The session id. 会话 id。
+            message_id (`str`): The message id to look up. 要查询的消息 id。
 
         Returns:
             `Msg | None`: The message, or ``None`` if not found.
+                对应消息；未找到返回 ``None``。
         """
 
     @abstractmethod
@@ -1051,83 +1063,103 @@ class StorageBase(ABC):
         """Return the most recent messages for a session with
         cursor-based pagination.
 
+        以游标分页方式返回会话的最近消息。
+
         Args:
-            user_id (`str`): The owner user id.
-            session_id (`str`): The session id.
+            user_id (`str`): The owner user id. 归属用户 id。
+            session_id (`str`): The session id. 会话 id。
             limit (`int`, optional): Maximum number of messages to
                 return. Defaults to 50.
+                最多返回的消息条数。默认 50。
             before (`str | None`, optional): A message ID used as the
                 cursor. When provided, returns messages created before
                 this message. Omit to get the latest page.
+                用作游标的消息 ID。提供时返回该消息之前创建的消息；
+                省略则获取最新一页。
             **kwargs: Reserved for backward compatibility. Passing
                 ``offset`` will emit a ``DeprecationWarning`` and be
                 ignored.
+                为向后兼容保留。传入 ``offset`` 会发出
+                ``DeprecationWarning`` 并被忽略。
 
         Returns:
             `tuple[list[Msg], bool]`: A tuple of (messages in
             chronological order, has_more). ``has_more`` is ``True``
             when older messages exist before the returned page.
+                （按时间顺序排列的消息列表, has_more）二元组。
+                当返回页之前还存在更早的消息时 ``has_more`` 为 ``True``。
         """
 
     # ------------------------------------------------------------------
     # SOP persistence
+    # SOP（标准作业流程）持久化
     # ------------------------------------------------------------------
 
     async def upsert_sop(self, user_id: str, record: SOPRecord) -> SOPRecord:
         """Create or overwrite a procedure.
 
+        创建或覆盖一个流程（SOP）。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             record (`SOPRecord`):
-                The procedure to store.
+                The procedure to store. 要存储的流程记录。
 
         Returns:
             `SOPRecord`:
                 The stored record, with its timestamps refreshed.
+                已存储的记录，时间戳已刷新。
         """
         raise NotImplementedError
 
     async def get_sop(self, user_id: str, sop_id: str) -> SOPRecord | None:
         """Fetch one procedure; owner-scoped.
 
+        获取一个流程；按归属用户限定范围。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_id (`str`):
-                The procedure id.
+                The procedure id. 流程 id。
 
         Returns:
             `SOPRecord | None`:
                 The record, or ``None`` if the user has no such one.
+                对应记录；该用户名下没有此流程时返回 ``None``。
         """
         raise NotImplementedError
 
     async def list_sops(self, user_id: str) -> list[SOPRecord]:
         """List the user's procedures.
 
+        列出该用户的全部流程。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
 
         Returns:
             `list[SOPRecord]`:
-                Every procedure the user owns.
+                Every procedure the user owns. 该用户拥有的全部流程。
         """
         raise NotImplementedError
 
     async def delete_sop(self, user_id: str, sop_id: str) -> bool:
         """Delete a procedure, every run of it, and their conversations.
 
+        删除一个流程、它的所有运行记录，以及这些运行对应的会话。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_id (`str`):
-                The procedure id.
+                The procedure id. 流程 id。
 
         Returns:
             `bool`:
-                Whether there was one to delete.
+                Whether there was one to delete. 是否存在可删除的记录。
         """
         raise NotImplementedError
 
@@ -1138,15 +1170,18 @@ class StorageBase(ABC):
     ) -> SOPRunRecord:
         """Create or overwrite a run.
 
+        创建或覆盖一条运行记录（run）。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             record (`SOPRunRecord`):
-                The run to store.
+                The run to store. 要存储的运行记录。
 
         Returns:
             `SOPRunRecord`:
                 The stored record, with its timestamps refreshed.
+                已存储的记录，时间戳已刷新。
         """
         raise NotImplementedError
 
@@ -1157,15 +1192,18 @@ class StorageBase(ABC):
     ) -> SOPRunRecord | None:
         """Fetch one run; owner-scoped.
 
+        获取一条运行记录；按归属用户限定范围。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_run_id (`str`):
-                The run id.
+                The run id. 运行记录 id。
 
         Returns:
             `SOPRunRecord | None`:
                 The record, or ``None`` if the user has no such one.
+                对应记录；该用户名下没有此运行时返回 ``None``。
         """
         raise NotImplementedError
 
@@ -1177,17 +1215,21 @@ class StorageBase(ABC):
     ) -> list[SOPRunRecord]:
         """List the user's runs, newest first.
 
+        列出该用户的运行记录，最新在前。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_id (`str | None`, optional):
                 Only runs of this procedure. ``None`` means all of them.
+                仅返回该流程的运行记录。``None`` 表示不限流程。
             phase (`SOPPhase | None`, optional):
                 Only runs in this phase. ``None`` means all of them.
+                仅返回处于该阶段的运行记录。``None`` 表示不限阶段。
 
         Returns:
             `list[SOPRunRecord]`:
-                The matching runs.
+                The matching runs. 匹配的运行记录列表。
         """
         raise NotImplementedError
 
@@ -1200,39 +1242,45 @@ class StorageBase(ABC):
     ) -> None:
         """Update a run's state (and sessions), leaving its definition.
 
+        更新运行记录的状态（及关联会话），不改动其定义部分。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_run_id (`str`):
-                The run id.
+                The run id. 运行记录 id。
             state (`SOPRunState`):
-                How the run is going now.
+                How the run is going now. 运行当前的进展状态。
             sessions (`dict[str, str] | None`, optional):
                 The run's conversations. ``None`` leaves them as is.
+                该运行关联的会话。``None`` 表示保持原样。
 
         Raises:
             `KeyError`:
-                If the user has no such run.
+                If the user has no such run. 该用户名下没有此运行时抛出。
         """
         raise NotImplementedError
 
     async def delete_sop_run(self, user_id: str, sop_run_id: str) -> bool:
         """Delete one run and the conversations it opened.
 
+        删除一条运行记录及其开启的会话。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             sop_run_id (`str`):
-                The run id.
+                The run id. 运行记录 id。
 
         Returns:
             `bool`:
-                Whether there was one to delete.
+                Whether there was one to delete. 是否存在可删除的记录。
         """
         raise NotImplementedError
 
     # ------------------------------------------------------------------
     # Team persistence
+    # 团队（team）持久化
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -1243,14 +1291,19 @@ class StorageBase(ABC):
     ) -> TeamRecord:
         """Create or update a team record.
 
+        创建或更新一条团队记录。
+
         Args:
-            user_id (`str`): The owner user id.
+            user_id (`str`): The owner user id. 归属用户 id。
             record (`TeamRecord`): The team record to persist. The record's
                 ``id`` is used as the primary key; if a record with the same
                 id already exists it is overwritten.
+                要持久化的团队记录。以记录的 ``id`` 作为主键；
+                若同 id 记录已存在则覆盖。
 
         Returns:
             `TeamRecord`: The stored record (with ``updated_at`` refreshed).
+                已存储的记录（``updated_at`` 已刷新）。
         """
 
     @abstractmethod
@@ -1261,32 +1314,43 @@ class StorageBase(ABC):
     ) -> TeamRecord | None:
         """Fetch a single team record by id.
 
+        按 id 获取单条团队记录。
+
         Args:
-            user_id (`str`): The owner user id.
-            team_id (`str`): The team id.
+            user_id (`str`): The owner user id. 归属用户 id。
+            team_id (`str`): The team id. 团队 id。
 
         Returns:
             `TeamRecord | None`: The record, or ``None`` if not found.
+                对应记录；未找到返回 ``None``。
         """
 
     @abstractmethod
     async def list_teams(self, user_id: str) -> list[TeamRecord]:
         """List all teams owned by a given user.
 
+        列出指定用户拥有的全部团队。
+
         Args:
-            user_id (`str`): The user id.
+            user_id (`str`): The user id. 用户 id。
 
         Returns:
             `list[TeamRecord]`: All team records belonging to the user.
+                属于该用户的全部团队记录。
         """
 
     @abstractmethod
     async def delete_team(self, user_id: str, team_id: str) -> bool:
         """Delete a team record and cascade-clean its members by role.
 
+        删除一条团队记录，并按成员角色级联清理其成员。
+
         The cascade is role-aware — the two team-membership modes
         (created vs invited, see :class:`TeamMember`) must be handled
         differently:
+
+        级联清理是区分角色的——两种团队成员身份（created 自建 vs
+        invited 受邀，见 :class:`TeamMember`）必须区别处理：
 
         1. For each :class:`TeamMember` in the team's roster (resolved
            via the ``ensure_team_members`` helper so legacy
@@ -1308,20 +1372,38 @@ class StorageBase(ABC):
         3. Delete the :class:`TeamRecord` key and the per-user team
            index entry.
 
+        1. 对团队名册中的每个 :class:`TeamMember`（通过
+           ``ensure_team_members`` 辅助函数解析，使仅有 ``member_ids``
+           的旧记录在首次读取时被迁移）：
+
+           - ``role == "created"``——调用 :meth:`delete_agent`
+             （会级联删除该 worker 的会话）。该 agent 记录被完全删除，
+             因为它就是专为这个团队创建的。
+           - ``role == "invited"``——仅在团队归属者的命名空间下，
+             对借用的团队级会话调用 :meth:`delete_session`。受邀
+             agent 的 :class:`AgentRecord` 及其拥有的其他会话
+             在团队解散后仍然保留。
+        2. 清空 :attr:`TeamRecord.session_id` 所引用的 leader 会话上的
+           ``team_id``（相当于 leader 反向引用的 ``ON DELETE SET NULL``）。
+           若该会话已被删除则此操作幂等。
+        3. 删除 :class:`TeamRecord` 的 key 及按用户的团队索引条目。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             team_id (`str`):
-                The id of the team to delete.
+                The id of the team to delete. 要删除的团队 id。
 
         Returns:
             `bool`:
                 ``True`` if the team record existed and was deleted,
                 ``False`` if not found.
+                团队记录存在且已删除为 ``True``；未找到为 ``False``。
         """
 
     # ------------------------------------------------------------------
     # Knowledge base persistence
+    # 知识库（knowledge base）持久化
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -1332,20 +1414,29 @@ class StorageBase(ABC):
     ) -> KnowledgeBaseRecord:
         """Create or update a knowledge base record.
 
+        创建或更新一条知识库记录。
+
         The caller is responsible for constructing the full
         :class:`KnowledgeBaseRecord` (including ``id`` and
         ``collection_name``).  If a record with the same id already
         exists it is overwritten and ``updated_at`` refreshed.
 
+        调用方负责构造完整的 :class:`KnowledgeBaseRecord`（包括 ``id``
+        和 ``collection_name``）。若同 id 记录已存在则覆盖，并刷新
+        ``updated_at``。
+
         Args:
             user_id (`str`):
                 The owner user id. Must match ``record.user_id``.
+                归属用户 id。必须与 ``record.user_id`` 一致。
             record (`KnowledgeBaseRecord`):
                 The fully-populated record to persist.
+                要持久化的、字段已填好的记录。
 
         Returns:
             `KnowledgeBaseRecord`:
                 The stored record (with ``updated_at`` refreshed).
+                已存储的记录（``updated_at`` 已刷新）。
         """
 
     @abstractmethod
@@ -1356,16 +1447,19 @@ class StorageBase(ABC):
     ) -> KnowledgeBaseRecord | None:
         """Fetch a single knowledge base record by id.
 
+        按 id 获取单条知识库记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The knowledge base id.
+                The knowledge base id. 知识库 id。
 
         Returns:
             `KnowledgeBaseRecord | None`:
                 The record, or ``None`` if not found or not owned by
                 the given user.
+                对应记录；未找到或不属于该用户时返回 ``None``。
         """
 
     @abstractmethod
@@ -1375,13 +1469,16 @@ class StorageBase(ABC):
     ) -> list[KnowledgeBaseRecord]:
         """List all knowledge base records owned by the given user.
 
+        列出指定用户拥有的全部知识库记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
 
         Returns:
             `list[KnowledgeBaseRecord]`:
                 All knowledge base records belonging to the user.
+                属于该用户的全部知识库记录。
         """
 
     @abstractmethod
@@ -1392,24 +1489,31 @@ class StorageBase(ABC):
     ) -> bool:
         """Delete a knowledge base record and remove it from the user index.
 
+        删除一条知识库记录，并从用户索引中移除。
+
         Note: this only removes the metadata record; deletion of the
         underlying vector store collection is the caller's
         responsibility (typically the knowledge base manager).
 
+        注意：这里只删除元数据记录；底层向量库 collection 的删除
+        由调用方负责（通常是知识库管理器）。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The id of the record to delete.
+                The id of the record to delete. 要删除的记录 id。
 
         Returns:
             `bool`:
                 ``True`` if the record existed and was deleted,
                 ``False`` if not found.
+                记录存在且已删除为 ``True``；未找到为 ``False``。
         """
 
     # ------------------------------------------------------------------
     # Knowledge document persistence
+    # 知识文档（knowledge document）持久化
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -1420,21 +1524,31 @@ class StorageBase(ABC):
     ) -> KnowledgeDocumentRecord:
         """Create or update a knowledge document record.
 
+        创建或更新一条知识文档记录。
+
         Used by the upload endpoint to register a freshly arrived
         document (``status='pending'``) and by other code paths that
         need to overwrite the full record.  Phase transitions during
         indexing should go through :meth:`update_knowledge_document_status`
         instead, which is cheaper and atomic w.r.t. the lease fields.
 
+        上传接口用它登记刚到达的文档（``status='pending'``），其他
+        需要整条覆盖记录的代码路径也用它。索引过程中的阶段流转应改用
+        :meth:`update_knowledge_document_status`——更廉价，且相对
+        租约（lease）字段是原子的。
+
         Args:
             user_id (`str`):
                 The owner user id.  Must match ``record.user_id``.
+                归属用户 id。必须与 ``record.user_id`` 一致。
             record (`KnowledgeDocumentRecord`):
                 The fully-populated record to persist.
+                要持久化的、字段已填好的记录。
 
         Returns:
             `KnowledgeDocumentRecord`:
                 The stored record (with ``updated_at`` refreshed).
+                已存储的记录（``updated_at`` 已刷新）。
         """
 
     @abstractmethod
@@ -1446,17 +1560,20 @@ class StorageBase(ABC):
     ) -> KnowledgeDocumentRecord | None:
         """Fetch a single knowledge document record by id.
 
+        按 id 获取单条知识文档记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
-                The document id.
+                The document id. 文档 id。
 
         Returns:
             `KnowledgeDocumentRecord | None`:
                 The record, or ``None`` if not found.
+                对应记录；未找到返回 ``None``。
         """
 
     @abstractmethod
@@ -1467,16 +1584,19 @@ class StorageBase(ABC):
     ) -> list[KnowledgeDocumentRecord]:
         """List all documents in a knowledge base.
 
+        列出一个知识库中的全部文档。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
 
         Returns:
             `list[KnowledgeDocumentRecord]`:
                 All document records belonging to the knowledge base,
                 in arbitrary order.
+                属于该知识库的全部文档记录，顺序不定。
         """
 
     @abstractmethod
@@ -1488,21 +1608,26 @@ class StorageBase(ABC):
     ) -> bool:
         """Delete a knowledge document record.
 
+        删除一条知识文档记录。
+
         Only removes the metadata record; cleanup of the underlying
         blob and vector store records is the caller's responsibility.
 
+        只删除元数据记录；底层 blob 文件和向量库记录的清理由调用方负责。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
-                The id of the record to delete.
+                The id of the record to delete. 要删除的记录 id。
 
         Returns:
             `bool`:
                 ``True`` if the record existed and was deleted,
                 ``False`` if not found.
+                记录存在且已删除为 ``True``；未找到为 ``False``。
         """
 
     @abstractmethod
@@ -1517,28 +1642,39 @@ class StorageBase(ABC):
     ) -> None:
         """Update only the status-related fields of a document record.
 
+        只更新文档记录中与状态相关的字段。
+
         Used by the indexing worker as it walks the lifecycle
         transitions (``parsing`` → ``chunking`` → ``indexing`` →
         ``ready`` / ``error``).  Cheaper than a full upsert and avoids
         races with concurrent lease writes by touching only the status
         / error / chunk_count fields.
 
+        索引 worker 在生命周期流转（``parsing`` → ``chunking`` →
+        ``indexing`` → ``ready`` / ``error``）时调用。比整条 upsert
+        更廉价，且只触碰 status / error / chunk_count 字段，避免与
+        并发的租约写入产生竞态。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
-                The document being updated.
+                The document being updated. 被更新的文档。
             status (`KnowledgeDocumentStatus`):
-                The new lifecycle state.
+                The new lifecycle state. 新的生命周期状态。
             error (`str | None`, optional):
                 Failure reason, set when ``status == 'error'``.
                 Ignored otherwise.  ``None`` leaves the existing
                 value unchanged.
+                失败原因，在 ``status == 'error'`` 时写入，其余情况忽略。
+                ``None`` 表示保留现有值不变。
             chunk_count (`int | None`, optional):
                 The final chunk count, set when ``status == 'ready'``.
                 ``None`` leaves the existing value unchanged.
+                最终分块数，在 ``status == 'ready'`` 时写入。
+                ``None`` 表示保留现有值不变。
         """
 
     async def retry_knowledge_document(
@@ -1549,17 +1685,31 @@ class StorageBase(ABC):
     ) -> bool:
         """Atomically move an unleased error document back to pending.
 
+        原子地把一个未持有租约的 error 文档重置回 pending。
+
         Match owner, KB, id, status='error', processing_node=None and
         lease_expires_at=None. Clear data.error and data.chunk_count while
         retaining identity, upload metadata and blob_uri. Return True only
         for the caller that performs the transition; return False for missing,
         held or non-error records. Never implement this as an unguarded upsert.
 
+        匹配条件：归属用户、知识库、id、status='error'、processing_node=None
+        且 lease_expires_at=None。清空 data.error 和 data.chunk_count，同时
+        保留身份信息、上传元数据和 blob_uri。只有真正完成这次状态转换的
+        调用方才返回 True；记录缺失、租约被持有或非 error 状态都返回 False。
+        绝不能用无守护条件的 upsert 来实现本方法。
+
         Set retry_started_at in the same write and retain it through
         subsequent status changes to guard against late redeliveries.
 
+        在同一次写入中设置 retry_started_at，并在后续状态变化中保留它，
+        以防范迟到的重复投递。
+
         The default raises NotImplementedError so third-party backends remain
         instantiable without silently providing a non-atomic implementation.
+
+        默认实现抛出 NotImplementedError，让第三方后端仍可实例化，
+        而不会悄悄提供一个非原子的实现。
         """
         raise NotImplementedError("Atomic document retry is not supported")
 
@@ -1575,8 +1725,13 @@ class StorageBase(ABC):
     ) -> bool:
         """Compare-and-swap acquisition of the document processing lease.
 
+        以 CAS（比较并交换）方式获取文档处理租约。
+
         Reject terminal records with a retry_started_at timestamp in
         the same atomic operation. Untagged uploads retain their behavior.
+
+        在同一原子操作中拒绝带有 retry_started_at 时间戳的终态记录。
+        未打标记的上传保持原有行为。
 
         Succeeds only if no other worker currently holds a live lease —
         i.e. ``processing_node`` is unset or ``lease_expires_at`` is in
@@ -1586,27 +1741,40 @@ class StorageBase(ABC):
         multiple nodes at once: even if two sweepers redispatch the
         same document, only one worker can acquire its lease.
 
+        仅当没有其他 worker 持有有效租约时才成功——即 ``processing_node``
+        未设置，或 ``lease_expires_at`` 相对 ``now`` 已过期。成功后更新
+        记录的 ``processing_node`` 和 ``data.lease_expires_at`` 字段。
+        正是这个 CAS 使清扫器（sweeper）可以安全地在多节点同时运行：
+        即使两个清扫器重新派发了同一文档，也只有一个 worker 能拿到租约。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
                 The document whose lease is being acquired.
+                要获取租约的文档。
             processing_node (`str`):
                 Stable identifier of the calling worker (e.g.
                 ``hostname:pid:uuid``).  Persisted as
                 ``processing_node`` on success.
+                调用方 worker 的稳定标识（如 ``hostname:pid:uuid``）。
+                成功时持久化为 ``processing_node``。
             lease_ttl (`timedelta`):
                 How long the lease should live from ``now``.
+                租约从 ``now`` 起的存活时长。
             now (`datetime | None`, optional):
                 Reference time for the comparison.  Defaults to
                 ``datetime.now()``.  Injectable for testing.
+                比较用的参考时间。默认 ``datetime.now()``。可注入以便测试。
 
         Returns:
             `bool`:
                 ``True`` when the lease was acquired by this caller,
                 ``False`` when another worker already holds it.
+                本调用方成功获取租约为 ``True``；已被其他 worker
+                持有为 ``False``。
         """
 
     @abstractmethod
@@ -1621,6 +1789,8 @@ class StorageBase(ABC):
     ) -> bool:
         """Extend an existing lease this worker already holds.
 
+        续期本 worker 已持有的租约。
+
         Required for long-running parses that exceed ``lease_ttl`` —
         the worker calls this periodically so the sweeper does not
         mistake it for a crash.  Updates ``lease_expires_at`` to
@@ -1628,26 +1798,36 @@ class StorageBase(ABC):
         caller; otherwise returns ``False`` so the worker can abandon
         cleanly (its lease was stolen).
 
+        超过 ``lease_ttl`` 的长耗时解析必须调用它——worker 周期性续租，
+        以免被清扫器误判为崩溃。仅当 ``processing_node`` 与调用方匹配时
+        才把 ``lease_expires_at`` 更新为 ``now + lease_ttl``；否则返回
+        ``False``，让 worker 干净地放弃（它的租约已被抢走）。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
-                The document being renewed.
+                The document being renewed. 被续租的文档。
             processing_node (`str`):
                 The caller's processing node id; must match the
                 record's current ``processing_node`` for renewal to
                 succeed.
+                调用方的处理节点 id；必须与记录当前的
+                ``processing_node`` 一致才能续租成功。
             lease_ttl (`timedelta`):
                 The new lease duration relative to ``now``.
+                相对 ``now`` 的新租约时长。
             now (`datetime | None`, optional):
                 Reference time.  Defaults to ``datetime.now()``.
+                参考时间。默认 ``datetime.now()``。
 
         Returns:
             `bool`:
                 ``True`` when the renewal succeeded, ``False`` when
                 the lease no longer belongs to the caller.
+                续租成功为 ``True``；租约已不属于调用方为 ``False``。
         """
 
     @abstractmethod
@@ -1660,21 +1840,29 @@ class StorageBase(ABC):
     ) -> None:
         """Release the processing lease this worker holds.
 
+        释放本 worker 持有的处理租约。
+
         Clears ``processing_node`` and ``data.lease_expires_at`` only
         if the current holder matches ``processing_node`` — a stolen
         lease (e.g. after sweep) is left untouched.  Idempotent: a
         no-op when the document is missing or already free.
 
+        仅当当前持有者与 ``processing_node`` 匹配时才清空
+        ``processing_node`` 和 ``data.lease_expires_at``——已被抢走的
+        租约（如清扫之后）不做改动。幂等：文档缺失或租约已释放时为空操作。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             knowledge_base_id (`str`):
-                The parent knowledge base id.
+                The parent knowledge base id. 所属知识库 id。
             document_id (`str`):
                 The document whose lease is being released.
+                要释放租约的文档。
             processing_node (`str`):
                 The caller's processing node id; must match the
                 record's current holder.
+                调用方的处理节点 id；必须与记录当前的持有者一致。
         """
 
     @abstractmethod
@@ -1684,6 +1872,8 @@ class StorageBase(ABC):
     ) -> list[KnowledgeDocumentRecord]:
         """Return non-terminal documents whose lease has expired.
 
+        返回租约已过期的非终态文档。
+
         Scans every user / knowledge base — used by the sweeper, not
         by user-facing endpoints.  A document is "expired" when
         ``data.status`` is not terminal (``ready`` / ``error``),
@@ -1691,13 +1881,19 @@ class StorageBase(ABC):
         in the past.  Implementations are free to skip records that
         match no work and return an unspecified order.
 
+        扫描所有用户 / 知识库——供清扫器使用，而非面向用户的接口。
+        文档"过期"的判定：``data.status`` 非终态（``ready`` / ``error``）、
+        ``processing_node`` 已设置、且 ``data.lease_expires_at`` 已过去。
+        实现可以跳过无工作可做的记录，返回顺序不限。
+
         Args:
             now (`datetime | None`, optional):
                 Reference time.  Defaults to ``datetime.now()``.
+                参考时间。默认 ``datetime.now()``。
 
         Returns:
             `list[KnowledgeDocumentRecord]`:
-                Documents to redispatch.
+                Documents to redispatch. 需要重新派发的文档。
         """
 
     @abstractmethod
@@ -1707,22 +1903,32 @@ class StorageBase(ABC):
     ) -> list[KnowledgeDocumentRecord]:
         """Return documents stuck in ``pending`` older than ``threshold``.
 
+        返回卡在 ``pending`` 状态且早于 ``threshold`` 的文档。
+
         Catches the corner case where the upload endpoint persisted a
         record but the dispatcher (or the process holding it) died
         before any worker picked the document up — a crashed lease
         sweep would miss it because no lease was ever written.
 
+        覆盖这样的边角情况：上传接口已持久化记录，但派发器（或持有
+        它的进程）在任何 worker 领取文档之前就挂了——崩溃租约清扫
+        会漏掉它，因为从未写入过租约。
+
         Args:
             threshold (`datetime`):
                 Cut-off for retry_started_at, or created_at for uploads.
+                截止时间：对比重试记录用 retry_started_at，
+                对上传记录用 created_at。
 
         Returns:
             `list[KnowledgeDocumentRecord]`:
                 Orphan ``pending`` documents to redispatch.
+                需要重新派发的孤儿 ``pending`` 文档。
         """
 
     # ------------------------------------------------------------------
     # Voice profile persistence
+    # 语音配置（voice profile）持久化
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -1733,15 +1939,19 @@ class StorageBase(ABC):
     ) -> str:
         """Create or update a voice profile record.
 
+        创建或更新一条语音配置记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             record (`VoiceProfileRecord`):
                 The voice profile record to persist.
+                要持久化的语音配置记录。
 
         Returns:
             `str`:
                 The id of the stored voice profile.
+                已存储语音配置的 id。
         """
 
     @abstractmethod
@@ -1752,15 +1962,18 @@ class StorageBase(ABC):
     ) -> VoiceProfileRecord | None:
         """Fetch a single voice profile record by id.
 
+        按 id 获取单条语音配置记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             profile_id (`str`):
-                The voice profile id.
+                The voice profile id. 语音配置 id。
 
         Returns:
             `VoiceProfileRecord | None`:
                 The record, or ``None`` if not found.
+                对应记录；未找到返回 ``None``。
         """
 
     @abstractmethod
@@ -1770,13 +1983,16 @@ class StorageBase(ABC):
     ) -> list[VoiceProfileRecord]:
         """List all voice profiles for a given user.
 
+        列出指定用户的全部语音配置。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
 
         Returns:
             `list[VoiceProfileRecord]`:
                 All voice profile records for the user.
+                该用户的全部语音配置记录。
         """
 
     @abstractmethod
@@ -1787,13 +2003,16 @@ class StorageBase(ABC):
     ) -> bool:
         """Delete a voice profile record.
 
+        删除一条语音配置记录。
+
         Args:
             user_id (`str`):
-                The owner user id.
+                The owner user id. 归属用户 id。
             profile_id (`str`):
-                The voice profile id.
+                The voice profile id. 语音配置 id。
 
         Returns:
             `bool`:
                 ``True`` if deleted, ``False`` if not found.
+                删除成功为 ``True``；未找到为 ``False``。
         """
